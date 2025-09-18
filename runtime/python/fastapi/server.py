@@ -24,6 +24,16 @@ import numpy as np
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.append('{}/../../..'.format(ROOT_DIR))
 sys.path.append('{}/../../../third_party/Matcha-TTS'.format(ROOT_DIR))
+
+# 🚨 重要：注册vLLM模型（必须在导入CosyVoice2之前）
+try:
+    from vllm import ModelRegistry
+    from cosyvoice.vllm.cosyvoice2 import CosyVoice2ForCausalLM
+    ModelRegistry.register_model("CosyVoice2ForCausalLM", CosyVoice2ForCausalLM)
+    print("✅ CosyVoice2ForCausalLM模型已注册到vLLM")
+except ImportError:
+    print("⚠️  vLLM不可用，将使用标准模式")
+
 from cosyvoice.cli.cosyvoice import CosyVoice, CosyVoice2
 from cosyvoice.utils.file_utils import load_wav
 
@@ -90,12 +100,57 @@ if __name__ == '__main__':
                         type=str,
                         default='iic/CosyVoice-300M',
                         help='local path or modelscope repo id')
+    parser.add_argument('--load_jit',
+                        action='store_true',
+                        help='enable JIT compilation')
+    parser.add_argument('--fp16',
+                        action='store_true', 
+                        help='enable FP16 optimization')
+    parser.add_argument('--load_trt',
+                        action='store_true',
+                        help='enable TensorRT')
+    parser.add_argument('--load_vllm',
+                        action='store_true',
+                        help='enable vLLM acceleration')
     args = parser.parse_args()
+    
+    # Print acceleration configuration
+    print("🔧 CosyVoice API服务加速配置:")
+    print(f"   JIT编译: {'✅' if args.load_jit else '❌'}")
+    print(f"   FP16优化: {'✅' if args.fp16 else '❌'}")
+    print(f"   TensorRT: {'✅' if args.load_trt else '❌'}")
+    print(f"   vLLM加速: {'✅' if args.load_vllm else '❌'}")
+    
+    # 🎯 智能模型选择：优先使用CosyVoice2（支持vLLM）
+    model_loaded = False
+    
+    # 1️⃣ 优先尝试CosyVoice2（支持vLLM加速）
     try:
-        cosyvoice = CosyVoice(args.model_dir)
-    except Exception:
+        cosyvoice = CosyVoice2(args.model_dir,
+                              load_jit=args.load_jit,
+                              load_trt=args.load_trt,
+                              load_vllm=args.load_vllm,
+                              fp16=args.fp16)
+        print("✅ 成功加载 CosyVoice2 模型")
+        model_loaded = True
+    except Exception as e2:
+        print(f"⚠️  CosyVoice2加载失败: {e2}")
+    
+    # 2️⃣ 备用方案：尝试CosyVoice（标准模式）
+    if not model_loaded:
         try:
-            cosyvoice = CosyVoice2(args.model_dir)
-        except Exception:
-            raise TypeError('no valid model_type!')
+            cosyvoice = CosyVoice(args.model_dir, 
+                                 load_jit=args.load_jit,
+                                 load_trt=args.load_trt, 
+                                 fp16=args.fp16)
+            print("✅ 成功加载 CosyVoice 模型（标准版）")
+            print("⚠️  注意：CosyVoice不支持vLLM加速")
+            model_loaded = True
+        except Exception as e1:
+            print(f"❌ CosyVoice加载失败: {e1}")
+    
+    if not model_loaded:
+        raise TypeError('❌ 无法加载任何模型类型！请检查模型路径和环境配置')
+    
+    print(f"🚀 CosyVoice API服务启动在端口 {args.port}")
     uvicorn.run(app, host="0.0.0.0", port=args.port)
