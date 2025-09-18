@@ -151,6 +151,9 @@ def fade_in_out(fade_in_mel, fade_out_mel, window):
 
 
 def set_all_random_seed(seed):
+    # 确保 seed 是整数类型，避免 numpy 类型转换错误
+    if seed is not None:
+        seed = int(seed)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
